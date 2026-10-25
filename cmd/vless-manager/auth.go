@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,7 @@ import (
 const authCookieName = "vless_manager_session"
 
 var errInvalidCredentials = errors.New("invalid credentials")
+var errKeeneticLocalNDW4Unavailable = errors.New("local NDW4 authentication unavailable")
 var apiOriginProtection http.CrossOriginProtection
 
 type credentialAuthenticator interface {
@@ -29,6 +32,7 @@ type credentialAuthenticator interface {
 type keeneticAuthenticator struct {
 	baseURL string
 	client  *http.Client
+	gate    chan struct{}
 }
 
 func newKeeneticAuthenticator(baseURL string) *keeneticAuthenticator {
@@ -43,6 +47,7 @@ func newKeeneticAuthenticator(baseURL string) *keeneticAuthenticator {
 	}
 	return &keeneticAuthenticator{
 		baseURL: strings.TrimRight(baseURL, "/"),
+		gate:    make(chan struct{}, 1),
 		client: &http.Client{
 			Timeout:   6 * time.Second,
 			Transport: transport,
@@ -54,54 +59,99 @@ func newKeeneticAuthenticator(baseURL string) *keeneticAuthenticator {
 }
 
 func (a *keeneticAuthenticator) Authenticate(ctx context.Context, login, password string) error {
+	select {
+	case a.gate <- struct{}{}:
+		defer func() { <-a.gate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	baseURL := a.baseURL
 	if baseURL == "" {
+		// 5.2 exposes the credential challenge on its local RCI listener. Its
+		// public LAN listener can drop connections originating from itself.
+		// Older firmware's unprotected RCI must NEVER validate credentials.
+		err := a.authenticateAt(ctx, "http://127.0.0.1:79/auth", login, password, true)
+		if !errors.Is(err, errKeeneticLocalNDW4Unavailable) {
+			return err
+		}
 		baseURL = "http://" + keeneticLANAddress()
 	}
-	authURL := baseURL + "/auth"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, authURL, nil)
-	if err != nil {
-		return err
+	return a.authenticateAt(ctx, baseURL+"/auth", login, password, false)
+}
+
+func (a *keeneticAuthenticator) authenticateAt(ctx context.Context, authURL, login, password string, requireNDW4 bool) error {
+	// A fresh jar for every attempt prevents a prior login from validating a
+	// different password, and retains cookie rotations during NDW4's phases.
+	client := *a.client
+	client.Jar, _ = cookiejar.New(nil)
+	status, headers, err := keeneticAuthRequest(ctx, &client, authURL, nil)
+	supportsNDW4 := strings.Contains(strings.ToLower(strings.Join(headers.Values("WWW-Authenticate"), ",")), "x-ndw4-interactive")
+	if requireNDW4 && (err != nil || status != http.StatusUnauthorized || !supportsNDW4) {
+		return errKeeneticLocalNDW4Unavailable
 	}
-	resp, err := a.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("keenetic auth challenge: %w", err)
 	}
-	challenge := strings.TrimSpace(resp.Header.Get("X-NDM-Challenge"))
-	realm := strings.TrimSpace(resp.Header.Get("X-NDM-Realm"))
-	cookies := resp.Cookies()
-	_ = resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
-		return nil
+	if status != http.StatusUnauthorized {
+		return fmt.Errorf("keenetic auth requires a credential challenge, got status %d", status)
 	}
-	if resp.StatusCode != http.StatusUnauthorized || challenge == "" || realm == "" {
-		return fmt.Errorf("keenetic auth challenge returned status %d", resp.StatusCode)
+	if supportsNDW4 {
+		if err := keeneticNDW4Authenticate(ctx, &client, authURL, login, password); err != nil {
+			return err
+		}
+	} else {
+		challenge := strings.TrimSpace(headers.Get("X-NDM-Challenge"))
+		realm := strings.TrimSpace(headers.Get("X-NDM-Realm"))
+		if challenge == "" || realm == "" {
+			return errors.New("keenetic auth challenge is missing realm or nonce")
+		}
+		status, _, err = keeneticAuthRequest(ctx, &client, authURL, map[string]string{
+			"login": login, "password": keeneticPasswordHash(login, password, realm, challenge),
+		})
+		if err != nil {
+			return fmt.Errorf("keenetic auth response: %w", err)
+		}
+		if status == http.StatusUnauthorized {
+			return errInvalidCredentials
+		}
+		if status != http.StatusOK {
+			return fmt.Errorf("keenetic auth returned status %d", status)
+		}
 	}
-
-	payload, _ := json.Marshal(map[string]string{
-		"login":    login,
-		"password": keeneticPasswordHash(login, password, realm, challenge),
-	})
-	req, err = http.NewRequestWithContext(ctx, http.MethodPost, authURL, bytes.NewReader(payload))
+	status, _, err = keeneticAuthRequest(ctx, &client, authURL, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("keenetic auth session check: %w", err)
 	}
-	req.Header.Set("Content-Type", "application/json")
-	for _, cookie := range cookies {
-		req.AddCookie(cookie)
-	}
-	resp, err = a.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("keenetic auth response: %w", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized {
-		return errInvalidCredentials
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("keenetic auth returned status %d", resp.StatusCode)
+	if status != http.StatusOK {
+		return fmt.Errorf("keenetic auth session was not established: status %d", status)
 	}
 	return nil
+}
+
+func keeneticAuthRequest(ctx context.Context, client *http.Client, url string, payload any) (int, http.Header, error) {
+	method := http.MethodGet
+	var body io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return 0, nil, err
+		}
+		method, body = http.MethodPost, bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return resp.StatusCode, resp.Header, nil
 }
 
 func keeneticPasswordHash(login, password, realm, challenge string) string {

@@ -36,6 +36,10 @@ func TestKeeneticAuthenticatorChallengeFlow(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
+			if cookie, err := r.Cookie("ndm_session"); err == nil && cookie.Value == "authenticated-session" {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
 			w.Header().Set("X-NDM-Challenge", "challenge")
 			w.Header().Set("X-NDM-Realm", "Keenetic")
 			http.SetCookie(w, &http.Cookie{Name: "ndm_session", Value: sessionCookie})
@@ -52,6 +56,7 @@ func TestKeeneticAuthenticatorChallengeFlow(t *testing.T) {
 			if body["login"] != "admin" || body["password"] != keeneticPasswordHash("admin", "secret", "Keenetic", "challenge") {
 				t.Errorf("unexpected auth payload: %+v", body)
 			}
+			http.SetCookie(w, &http.Cookie{Name: "ndm_session", Value: "authenticated-session"})
 			w.WriteHeader(http.StatusOK)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
