@@ -68,6 +68,10 @@ type UnixConnWrapper struct {
 	*net.UnixConn
 }
 
+func configureListenerMPTCP(lc *net.ListenConfig, sockopt *SocketConfig) {
+	lc.SetMultipathTCP(sockopt != nil && sockopt.TcpMptcp)
+}
+
 func (conn *UnixConnWrapper) RemoteAddr() net.Addr {
 	return &net.TCPAddr{
 		IP: []byte{0, 0, 0, 0},
@@ -89,6 +93,8 @@ func (dl *DefaultListener) Listen(ctx context.Context, addr net.Addr, sockopt *S
 		lc.Control = getControlFunc(ctx, sockopt, dl.controllers)
 		// default disable keepalive
 		lc.KeepAlive = -1
+		// Do not inherit Go's MPTCP default unless explicitly requested.
+		configureListenerMPTCP(&lc, sockopt)
 		if sockopt != nil {
 			if sockopt.TcpKeepAliveIdle*sockopt.TcpKeepAliveInterval < 0 {
 				return nil, errors.New("invalid TcpKeepAliveIdle or TcpKeepAliveInterval value: ", sockopt.TcpKeepAliveIdle, " ", sockopt.TcpKeepAliveInterval)
@@ -106,9 +112,6 @@ func (dl *DefaultListener) Listen(ctx context.Context, addr net.Addr, sockopt *S
 			if sockopt.TcpKeepAliveInterval > 0 {
 				lc.KeepAliveConfig.Enable = true
 				lc.KeepAliveConfig.Interval = time.Duration(sockopt.TcpKeepAliveInterval) * time.Second
-			}
-			if sockopt.TcpMptcp {
-				lc.SetMultipathTCP(true)
 			}
 		}
 	case *net.UnixAddr:

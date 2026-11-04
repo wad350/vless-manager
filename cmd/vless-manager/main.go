@@ -176,7 +176,8 @@ func main() {
 	mux.Handle("/", http.FileServer(http.FS(webSub)))
 
 	addr := fmt.Sprintf(":%d", cfg.Port)
-	ln, err := net.Listen("tcp", addr)
+	listenConfig := managerListenConfig()
+	ln, err := listenConfig.Listen(context.Background(), "tcp", addr)
 	if err != nil {
 		log.Fatalf("listen %s: %v", addr, err)
 	}
@@ -196,6 +197,12 @@ func main() {
 	if err := server.Serve(ln); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func managerListenConfig() net.ListenConfig {
+	var config net.ListenConfig
+	config.SetMultipathTCP(false)
+	return config
 }
 
 // Never prune catalogs or persist an empty replacement after a failed read.

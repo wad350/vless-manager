@@ -64,8 +64,8 @@ func TestGeodataAssetConfig(t *testing.T) {
 	if _, err := (&GeodataAssetConfig{
 		URL:  "https://example.com/geoip.dat",
 		File: "missing.dat",
-	}).Build(); err == nil {
-		t.Fatal("expected error")
+	}).Build(); err != nil {
+		t.Fatalf("asset need not exist before download: %v", err)
 	}
 }
 
