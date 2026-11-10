@@ -26,7 +26,7 @@ func TestTimeoutWrapperRetainsPendingReadAndCountsOnce(t *testing.T) {
 	r := &TimeoutWrapperReader{Reader: source, Counter: counter}
 	for range 3 {
 		mb, err := r.ReadMultiBufferTimeout(time.Millisecond)
-		if mb != nil || err != nil {
+		if mb != nil || err != ErrReadTimeout {
 			t.Fatalf("timeout = %v, %v", mb, err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestTimeoutWrapperRetainsReadEvenWithNativeDeadline(t *testing.T) {
 	counter := new(testCounter)
 	r := &TimeoutWrapperReader{Reader: source, Counter: counter}
 	mb, err := r.ReadMultiBufferTimeout(time.Millisecond)
-	if mb != nil || err != nil || r.done == nil || counter.Value() != 0 {
+	if mb != nil || err != ErrReadTimeout || r.done == nil || counter.Value() != 0 {
 		t.Fatalf("timeout = %v, %v, pending=%v", mb, err, r.done)
 	}
 	close(source.ready)

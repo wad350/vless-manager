@@ -1,8 +1,8 @@
 # Local Xray patches
 
-Base: [XTLS/Xray-core v26.10.31](https://github.com/XTLS/Xray-core/releases/tag/v26.10.31),
-commit `a4a3dff5b20c2faae567b742c172c7b95e75c083`.
-Module: `v1.260327.1-0.20261031132019-a4a3dff5b20c`.
+Base: [XTLS/Xray-core v26.11.9](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9),
+commit `676eaf66f8f05d4d558ee7a74b4736623d3feeb9`.
+Module: `v1.260327.1-0.20261109052709-676eaf66f8f0`.
 Keep upstream licenses when updating. This embedded runtime includes local changes.
 
 - Instance-scoped DNS/outbound references and gRPC contexts/client cleanup;

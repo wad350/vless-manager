@@ -75,7 +75,7 @@ make ipk ARCH=aarch64-3.10 GOARCH=arm64 GOMIPS=
 на проверенном MT7621 init задаёт `GOMAXPROCS=2`, `GOMEMLIMIT=32MiB`, `GOGC=50`.
 Явные переменные окружения имеют приоритет. Мягкий лимит Go не ограничивает RSS.
 
-Xray зафиксирован на `v26.10.31`; [локальные отличия](xray_src/PATCHES.md).
+Xray зафиксирован на `v26.11.9`; [локальные отличия](xray_src/PATCHES.md).
 Тег `vX.Y.Z`, совпадающий с `VERSION` в Makefile, запускает проверку и публикацию
 двух IPK с SHA-256. [Изменения текущего выпуска](CHANGELOG.md).
 
