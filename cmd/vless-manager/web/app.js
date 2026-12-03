@@ -251,7 +251,7 @@ function activateTab(name, updateURL = true) {
     clearInterval(logInterval); logInterval = null;
   }
 
-  if (name === 'subscriptions') { loadSubscriptions(); loadSubscriptionHWID(); }
+  if (name === 'subscriptions') { loadSubscriptions(); loadSubscriptionHWID(); loadSubscriptionDeviceName(); }
   if (name === 'settings') loadSettings();
   if (updateURL && window.location.hash !== `#${name}`) {
     history.replaceState(null, '', `#${name}`);
@@ -741,6 +741,52 @@ let pingResults = {};
 let activeSrvID = '';
 let subscriptionsLoading = false;
 let savedSubscriptionHWID = null;
+let savedSubscriptionDeviceName = null;
+
+async function loadSubscriptionDeviceName() {
+  const input = document.getElementById('subscription-device-name');
+  const button = document.getElementById('subscription-device-name-save');
+  if (!input || (savedSubscriptionDeviceName !== null && input.value !== savedSubscriptionDeviceName)) return;
+  const previous = savedSubscriptionDeviceName;
+  const previousValue = input.value;
+  try {
+    const result = await api('GET', '/subscription-device-name');
+    if (savedSubscriptionDeviceName !== previous || input.value !== previousValue) return;
+    savedSubscriptionDeviceName = result.name;
+    input.value = result.name;
+    input.disabled = false;
+    button.disabled = true;
+  } catch (e) {
+    toast('Не удалось загрузить название устройства: ' + e.message, 'err');
+  }
+}
+
+document.getElementById('subscription-device-name')?.addEventListener('input', event => {
+  document.getElementById('subscription-device-name-save').disabled = event.target.value === savedSubscriptionDeviceName;
+});
+
+document.getElementById('subscription-device-name-save')?.addEventListener('click', async () => {
+  const input = document.getElementById('subscription-device-name');
+  const button = document.getElementById('subscription-device-name-save');
+  const name = input.value;
+  if (!/^[\x20-\x7e]{1,64}$/.test(name) || name.trim() !== name) {
+    toast('Название: 1–64 латинских символа без пробелов по краям', 'err');
+    return;
+  }
+  input.disabled = true;
+  button.disabled = true;
+  try {
+    const result = await api('PUT', '/subscription-device-name', { name });
+    savedSubscriptionDeviceName = result.name;
+    input.value = result.name;
+    toast('Название сохранено');
+  } catch (e) {
+    toast('Не удалось сохранить название: ' + e.message, 'err');
+  } finally {
+    input.disabled = false;
+    button.disabled = input.value === savedSubscriptionDeviceName;
+  }
+});
 
 async function loadSubscriptionHWID() {
   const input = document.getElementById('subscription-hwid');
@@ -768,8 +814,8 @@ document.getElementById('subscription-hwid-save')?.addEventListener('click', asy
   const input = document.getElementById('subscription-hwid');
   const button = document.getElementById('subscription-hwid-save');
   const hwid = input.value;
-  if (!/^[\x21-\x7e]{1,128}$/.test(hwid)) {
-    toast('HWID: от 1 до 128 латинских символов без пробелов', 'err');
+  if (hwid !== '' && !/^[\x21-\x7e]{1,128}$/.test(hwid)) {
+    toast('HWID: до 128 латинских символов без пробелов', 'err');
     return;
   }
   input.disabled = true;

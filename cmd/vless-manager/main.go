@@ -62,6 +62,7 @@ func main() {
 	if err := initializeSubscriptionDeviceID(*dataDir); err != nil {
 		log.Fatalf("initialize subscription device ID: %v", err)
 	}
+	initializeSubscriptionDeviceName(*dataDir)
 
 	cfg, subs, err := loadStartupState(cfgPath, subPath)
 	if err != nil {

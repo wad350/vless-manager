@@ -610,6 +610,7 @@ func (s *apiServer) routes() {
 	s.mux.HandleFunc("/api/servers", s.handleServers)
 	s.mux.HandleFunc("/api/servers/", s.handleServerByID)
 	// Subscriptions
+	s.mux.HandleFunc("/api/subscription-device-name", s.handleSubscriptionDeviceName)
 	s.mux.HandleFunc("/api/subscription-hwid", s.handleSubscriptionHWID)
 	s.mux.HandleFunc("/api/subscriptions", s.handleSubscriptions)
 	s.mux.HandleFunc("/api/subscriptions/", s.handleSubscriptionByID)
@@ -1593,25 +1594,56 @@ func (s *apiServer) fetchSubscriptionOperation(ctx context.Context, title, url s
 	return sub, err
 }
 
+func (s *apiServer) handleSubscriptionDeviceName(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, map[string]string{"name": currentSubscriptionDeviceName()})
+	case http.MethodPut:
+		var body struct {
+			Name string `json:"name"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&body); err != nil || !validSubscriptionDeviceName(body.Name) {
+			writeError(w, http.StatusBadRequest, "name: 1-64 printable ASCII characters")
+			return
+		}
+		if err := setSubscriptionDeviceName(filepath.Dir(s.cfgPath), body.Name); err != nil {
+			writeError(w, http.StatusInternalServerError, "cannot save device name")
+			return
+		}
+		writeJSON(w, map[string]string{"name": body.Name})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
 func (s *apiServer) handleSubscriptionHWID(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, map[string]string{"hwid": currentSubscriptionDeviceID()})
 	case http.MethodPut:
 		var body struct {
-			HWID string `json:"hwid"`
+			HWID *string `json:"hwid"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&body); err != nil || !validSubscriptionDeviceID(body.HWID) {
+		if err := dec.Decode(&body); err != nil || body.HWID == nil || (*body.HWID != "" && !validSubscriptionDeviceID(*body.HWID)) {
 			writeError(w, http.StatusBadRequest, "HWID: 1-128 ASCII characters without spaces")
 			return
 		}
-		if err := setSubscriptionDeviceID(filepath.Dir(s.cfgPath), body.HWID); err != nil {
+		var err error
+		id := *body.HWID
+		if id == "" {
+			id, err = resetSubscriptionDeviceID(filepath.Dir(s.cfgPath))
+		} else {
+			err = setSubscriptionDeviceID(filepath.Dir(s.cfgPath), id)
+		}
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, "cannot save HWID")
 			return
 		}
-		writeJSON(w, map[string]string{"hwid": body.HWID})
+		writeJSON(w, map[string]string{"hwid": id})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

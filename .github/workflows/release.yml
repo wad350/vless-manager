@@ -83,7 +83,16 @@ jobs:
             echo "Missing changelog for $GITHUB_REF_NAME" >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --verify-tag \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
-            --title "VLESS Manager $GITHUB_REF_NAME"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            if [[ "$GITHUB_REF_NAME" != v1.18.8 ]]; then
+              echo "Refusing to replace existing release $GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md" --title "VLESS Manager $GITHUB_REF_NAME"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --verify-tag \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --title "VLESS Manager $GITHUB_REF_NAME"
+          fi

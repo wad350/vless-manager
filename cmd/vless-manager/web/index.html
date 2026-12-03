@@ -253,12 +253,18 @@
         <button class="btn btn-primary" id="btn-add-sub">Добавить</button>
       </div>
       <div class="subscription-hwid">
-        <label for="subscription-hwid">HWID устройства для всех подписок</label>
+        <label for="subscription-device-name">Название устройства у провайдера</label>
+        <div class="subscription-hwid-controls">
+          <input type="text" id="subscription-device-name" maxlength="64" autocomplete="off" spellcheck="false" disabled>
+          <button type="button" class="btn btn-ghost btn-sm" id="subscription-device-name-save" disabled>Сохранить</button>
+        </div>
+        <p>Латинские буквы и цифры. Передаётся при обновлении подписки; провайдер может не обновить название ранее добавленного устройства.</p>
+        <label class="subscription-hwid-label" for="subscription-hwid">Идентификатор устройства (HWID) для всех подписок</label>
         <div class="subscription-hwid-controls">
           <input type="text" id="subscription-hwid" maxlength="128" autocomplete="off" spellcheck="false" disabled>
           <button type="button" class="btn btn-ghost btn-sm" id="subscription-hwid-save" disabled>Сохранить</button>
         </div>
-        <p>Применяется при следующем обновлении подписки. Новый HWID может занять ещё одно место у провайдера.</p>
+        <p>Очистите поле, чтобы вернуть автоматический HWID. Смена HWID может занять ещё одно место у провайдера.</p>
       </div>
     </div>
 

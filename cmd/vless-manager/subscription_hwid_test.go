@@ -92,3 +92,102 @@ func TestSubscriptionHWIDConcurrentReadAndWrite(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestSubscriptionDeviceName(t *testing.T) {
+	oldName := currentSubscriptionDeviceName()
+	oldID := currentSubscriptionDeviceID()
+	t.Cleanup(func() {
+		subscriptionDeviceNameMu.Lock()
+		subscriptionDeviceName = oldName
+		subscriptionDeviceNameMu.Unlock()
+	})
+	dir := t.TempDir()
+	initializeSubscriptionDeviceName(dir)
+	if currentSubscriptionDeviceName() != "Keenetic" {
+		t.Fatal("default name changed")
+	}
+	s := &apiServer{cfgPath: filepath.Join(dir, "config.json")}
+	call := func(method, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.handleSubscriptionDeviceName(w, httptest.NewRequest(method, "/api/subscription-device-name", strings.NewReader(body)))
+		return w
+	}
+	if w := call(http.MethodPut, `{"name":"Chernogubovo Keenetic"}`); w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	if currentSubscriptionDeviceID() != oldID {
+		t.Fatal("editing name changed HWID")
+	}
+	initializeSubscriptionDeviceName(dir)
+	if currentSubscriptionDeviceName() != "Chernogubovo Keenetic" {
+		t.Fatal("name was not persisted")
+	}
+	info, err := os.Stat(filepath.Join(dir, "device-name"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("file permissions: %v %v", info, err)
+	}
+	for _, value := range []string{"", " leading", "trailing ", "newline\nvalue", strings.Repeat("a", 65), "кириллица"} {
+		if validSubscriptionDeviceName(value) {
+			t.Errorf("unexpectedly valid device name %q", value)
+		}
+	}
+	if w := call(http.MethodPut, `{"name":"bad\nname"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid name: %d", w.Code)
+	}
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("X-Hwid") != oldID || r.Header.Get("X-Device-Model") != "Chernogubovo Keenetic" {
+			t.Errorf("unexpected subscription device headers")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("vless://00000000-0000-0000-0000-000000000002@example.com:443?security=tls#test")), Header: make(http.Header)}, nil
+	})}
+	if _, err := fetchSubscriptionWithClientContext(context.Background(), "https://example.com/sub", client); err != nil {
+		t.Fatal(err)
+	}
+	s.cfgPath = filepath.Join(dir, "missing", "config.json")
+	if w := call(http.MethodPut, `{"name":"another"}`); w.Code != http.StatusInternalServerError || currentSubscriptionDeviceName() != "Chernogubovo Keenetic" {
+		t.Fatal("failed save changed the live name")
+	}
+}
+
+func TestSubscriptionHWIDEmptyRestoresStableDefault(t *testing.T) {
+	oldID := currentSubscriptionDeviceID()
+	oldPaths := routerIdentityPaths
+	t.Cleanup(func() {
+		subscriptionDeviceIDMu.Lock()
+		subscriptionDeviceID = oldID
+		subscriptionDeviceIDMu.Unlock()
+		routerIdentityPaths = oldPaths
+	})
+	dir := t.TempDir()
+	identity := filepath.Join(dir, "identity")
+	if err := os.WriteFile(identity, []byte("test-hardware"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	routerIdentityPaths = []string{identity}
+	if err := initializeSubscriptionDeviceID(dir); err != nil {
+		t.Fatal(err)
+	}
+	defaultID := currentSubscriptionDeviceID()
+	if err := setSubscriptionDeviceID(dir, "custom-hwid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(identity, []byte("changed-interface"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := &apiServer{cfgPath: filepath.Join(dir, "config.json")}
+	reset := func() {
+		w := httptest.NewRecorder()
+		s.handleSubscriptionHWID(w, httptest.NewRequest(http.MethodPut, "/api/subscription-hwid", strings.NewReader(`{"hwid":""}`)))
+		if w.Code != http.StatusOK || currentSubscriptionDeviceID() != defaultID {
+			t.Fatalf("reset: status=%d body=%s", w.Code, w.Body)
+		}
+	}
+	reset()
+	if err := setSubscriptionDeviceID(dir, "another-hwid"); err != nil {
+		t.Fatal(err)
+	}
+	reset()
+	if err := initializeSubscriptionDeviceID(dir); err != nil || currentSubscriptionDeviceID() != defaultID {
+		t.Fatalf("restart after reset: %v", err)
+	}
+}

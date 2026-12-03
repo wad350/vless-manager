@@ -24,6 +24,9 @@ import (
 
 var subscriptionDeviceID = ephemeralSubscriptionDeviceID()
 var subscriptionDeviceIDMu sync.RWMutex
+var subscriptionDeviceResetMu sync.Mutex
+var subscriptionDeviceName = "Keenetic"
+var subscriptionDeviceNameMu sync.RWMutex
 
 var routerIdentityPaths = []string{
 	"/sys/class/net/Bridge0/address",
@@ -57,6 +60,14 @@ func initializeSubscriptionDeviceID(dataDir string) error {
 		}
 	}
 
+	id, err := generateDefaultSubscriptionDeviceID()
+	if err != nil {
+		return err
+	}
+	return setSubscriptionDeviceID(dataDir, id)
+}
+
+func generateDefaultSubscriptionDeviceID() (string, error) {
 	var identity string
 	for _, candidate := range routerIdentityPaths {
 		data, err := os.ReadFile(candidate)
@@ -72,13 +83,64 @@ func initializeSubscriptionDeviceID(dataDir string) error {
 	if identity == "" {
 		random := make([]byte, 32)
 		if _, err := rand.Read(random); err != nil {
-			return fmt.Errorf("generate subscription device ID: %w", err)
+			return "", fmt.Errorf("generate subscription device ID: %w", err)
 		}
 		identity = "random\x00" + hex.EncodeToString(random)
 	}
 
 	sum := sha256.Sum256([]byte("vless-manager-hwid-v1\x00" + identity))
-	return setSubscriptionDeviceID(dataDir, "vm-"+hex.EncodeToString(sum[:16]))
+	return "vm-" + hex.EncodeToString(sum[:16]), nil
+}
+
+func resetSubscriptionDeviceID(dataDir string) (string, error) {
+	subscriptionDeviceResetMu.Lock()
+	defer subscriptionDeviceResetMu.Unlock()
+	path := filepath.Join(dataDir, "device-hwid-default")
+	var id string
+	if data, err := os.ReadFile(path); err == nil {
+		candidate := strings.TrimSpace(string(data))
+		if validSubscriptionDeviceID(candidate) {
+			id = candidate
+		}
+	}
+	if id == "" {
+		var err error
+		id, err = generateDefaultSubscriptionDeviceID()
+		if err != nil {
+			return "", err
+		}
+		if err = saveDefaultSubscriptionDeviceID(dataDir, id); err != nil {
+			return "", err
+		}
+	}
+	if err := setSubscriptionDeviceIDLocked(dataDir, id); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func saveDefaultSubscriptionDeviceID(dataDir, id string) error {
+	f, err := os.CreateTemp(dataDir, ".device-hwid-default-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.WriteString(id + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(dataDir, "device-hwid-default"))
+}
+
+func isGeneratedSubscriptionDeviceID(id string) bool {
+	if len(id) != 35 || !strings.HasPrefix(id, "vm-") {
+		return false
+	}
+	_, err := hex.DecodeString(id[3:])
+	return err == nil
 }
 
 func validSubscriptionDeviceID(id string) bool {
@@ -100,14 +162,31 @@ func currentSubscriptionDeviceID() string {
 }
 
 func setSubscriptionDeviceID(dataDir, id string) error {
+	subscriptionDeviceResetMu.Lock()
+	defer subscriptionDeviceResetMu.Unlock()
+	return setSubscriptionDeviceIDLocked(dataDir, id)
+}
+
+func setSubscriptionDeviceIDLocked(dataDir, id string) error {
 	if !validSubscriptionDeviceID(id) {
 		return fmt.Errorf("HWID must contain 1-128 printable ASCII characters without spaces")
 	}
 	subscriptionDeviceIDMu.Lock()
 	defer subscriptionDeviceIDMu.Unlock()
+	previous, readErr := os.ReadFile(filepath.Join(dataDir, "device-hwid"))
 	if id == subscriptionDeviceID {
-		if data, err := os.ReadFile(filepath.Join(dataDir, "device-hwid")); err == nil && strings.TrimSpace(string(data)) == id {
+		if readErr == nil && strings.TrimSpace(string(previous)) == id {
 			return nil
+		}
+	}
+	oldID := strings.TrimSpace(string(previous))
+	if readErr == nil && oldID != id && isGeneratedSubscriptionDeviceID(oldID) {
+		if _, err := os.Stat(filepath.Join(dataDir, "device-hwid-default")); os.IsNotExist(err) {
+			if err := saveDefaultSubscriptionDeviceID(dataDir, oldID); err != nil {
+				return fmt.Errorf("persist default subscription device ID: %w", err)
+			}
+		} else if err != nil {
+			return fmt.Errorf("check default subscription device ID: %w", err)
 		}
 	}
 	f, err := os.CreateTemp(dataDir, ".device-hwid-*")
@@ -126,6 +205,64 @@ func setSubscriptionDeviceID(dataDir, id string) error {
 		return fmt.Errorf("persist subscription device ID: %w", err)
 	}
 	subscriptionDeviceID = id
+	return nil
+}
+
+func validSubscriptionDeviceName(name string) bool {
+	if len(name) == 0 || len(name) > 64 || strings.TrimSpace(name) != name {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] < 0x20 || name[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func initializeSubscriptionDeviceName(dataDir string) {
+	name := "Keenetic"
+	if data, err := os.ReadFile(filepath.Join(dataDir, "device-name")); err == nil {
+		if saved := strings.TrimSuffix(string(data), "\n"); validSubscriptionDeviceName(saved) {
+			name = saved
+		}
+	}
+	subscriptionDeviceNameMu.Lock()
+	subscriptionDeviceName = name
+	subscriptionDeviceNameMu.Unlock()
+}
+
+func currentSubscriptionDeviceName() string {
+	subscriptionDeviceNameMu.RLock()
+	defer subscriptionDeviceNameMu.RUnlock()
+	return subscriptionDeviceName
+}
+
+func setSubscriptionDeviceName(dataDir, name string) error {
+	if !validSubscriptionDeviceName(name) {
+		return fmt.Errorf("device name must contain 1-64 printable ASCII characters")
+	}
+	subscriptionDeviceNameMu.Lock()
+	defer subscriptionDeviceNameMu.Unlock()
+	if name == subscriptionDeviceName {
+		return nil
+	}
+	f, err := os.CreateTemp(dataDir, ".device-name-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.WriteString(name + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), filepath.Join(dataDir, "device-name")); err != nil {
+		return err
+	}
+	subscriptionDeviceName = name
 	return nil
 }
 
@@ -415,7 +552,7 @@ func fetchSubscriptionWithClientContext(ctx context.Context, url string, client 
 	// updates so the router occupies only one provider device slot.
 	req.Header.Set("X-Hwid", deviceID)
 	req.Header.Set("X-Device-Os", "Linux")
-	req.Header.Set("X-Device-Model", "Keenetic")
+	req.Header.Set("X-Device-Model", currentSubscriptionDeviceName())
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
