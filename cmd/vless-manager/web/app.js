@@ -251,7 +251,7 @@ function activateTab(name, updateURL = true) {
     clearInterval(logInterval); logInterval = null;
   }
 
-  if (name === 'subscriptions') loadSubscriptions();
+  if (name === 'subscriptions') { loadSubscriptions(); loadSubscriptionHWID(); }
   if (name === 'settings') loadSettings();
   if (updateURL && window.location.hash !== `#${name}`) {
     history.replaceState(null, '', `#${name}`);
@@ -740,6 +740,52 @@ document.getElementById('btn-open-subscriptions')?.addEventListener('click', () 
 let pingResults = {};
 let activeSrvID = '';
 let subscriptionsLoading = false;
+let savedSubscriptionHWID = null;
+
+async function loadSubscriptionHWID() {
+  const input = document.getElementById('subscription-hwid');
+  const button = document.getElementById('subscription-hwid-save');
+  if (!input || (savedSubscriptionHWID !== null && input.value !== savedSubscriptionHWID)) return;
+  const previous = savedSubscriptionHWID;
+  const previousValue = input.value;
+  try {
+    const result = await api('GET', '/subscription-hwid');
+    if (savedSubscriptionHWID !== previous || input.value !== previousValue) return;
+    savedSubscriptionHWID = result.hwid;
+    input.value = result.hwid;
+    input.disabled = false;
+    button.disabled = true;
+  } catch (e) {
+    toast('Не удалось загрузить HWID: ' + e.message, 'err');
+  }
+}
+
+document.getElementById('subscription-hwid')?.addEventListener('input', event => {
+  document.getElementById('subscription-hwid-save').disabled = event.target.value === savedSubscriptionHWID;
+});
+
+document.getElementById('subscription-hwid-save')?.addEventListener('click', async () => {
+  const input = document.getElementById('subscription-hwid');
+  const button = document.getElementById('subscription-hwid-save');
+  const hwid = input.value;
+  if (!/^[\x21-\x7e]{1,128}$/.test(hwid)) {
+    toast('HWID: от 1 до 128 латинских символов без пробелов', 'err');
+    return;
+  }
+  input.disabled = true;
+  button.disabled = true;
+  try {
+    const result = await api('PUT', '/subscription-hwid', { hwid });
+    savedSubscriptionHWID = result.hwid;
+    input.value = result.hwid;
+    toast('HWID сохранён');
+  } catch (e) {
+    toast('Не удалось сохранить HWID: ' + e.message, 'err');
+  } finally {
+    input.disabled = false;
+    button.disabled = input.value === savedSubscriptionHWID;
+  }
+});
 
 // Per-subscription collapsed state — persisted in localStorage so a refresh
 // or tab switch keeps the user's chosen layout (handy with 60+ servers).

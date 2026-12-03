@@ -18,10 +18,12 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 var subscriptionDeviceID = ephemeralSubscriptionDeviceID()
+var subscriptionDeviceIDMu sync.RWMutex
 
 var routerIdentityPaths = []string{
 	"/sys/class/net/Bridge0/address",
@@ -48,7 +50,9 @@ func initializeSubscriptionDeviceID(dataDir string) error {
 	path := filepath.Join(dataDir, "device-hwid")
 	if data, err := os.ReadFile(path); err == nil {
 		if id := strings.TrimSpace(string(data)); validSubscriptionDeviceID(id) {
+			subscriptionDeviceIDMu.Lock()
 			subscriptionDeviceID = id
+			subscriptionDeviceIDMu.Unlock()
 			return nil
 		}
 	}
@@ -74,25 +78,55 @@ func initializeSubscriptionDeviceID(dataDir string) error {
 	}
 
 	sum := sha256.Sum256([]byte("vless-manager-hwid-v1\x00" + identity))
-	subscriptionDeviceID = "vm-" + hex.EncodeToString(sum[:16])
-
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(subscriptionDeviceID+"\n"), 0600); err != nil {
-		return fmt.Errorf("persist subscription device ID: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("persist subscription device ID: %w", err)
-	}
-	return nil
+	return setSubscriptionDeviceID(dataDir, "vm-"+hex.EncodeToString(sum[:16]))
 }
 
 func validSubscriptionDeviceID(id string) bool {
-	if !strings.HasPrefix(id, "vm-") || len(id) != 35 {
+	if len(id) == 0 || len(id) > 128 {
 		return false
 	}
-	_, err := hex.DecodeString(strings.TrimPrefix(id, "vm-"))
-	return err == nil
+	for i := 0; i < len(id); i++ {
+		if id[i] < 0x21 || id[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func currentSubscriptionDeviceID() string {
+	subscriptionDeviceIDMu.RLock()
+	defer subscriptionDeviceIDMu.RUnlock()
+	return subscriptionDeviceID
+}
+
+func setSubscriptionDeviceID(dataDir, id string) error {
+	if !validSubscriptionDeviceID(id) {
+		return fmt.Errorf("HWID must contain 1-128 printable ASCII characters without spaces")
+	}
+	subscriptionDeviceIDMu.Lock()
+	defer subscriptionDeviceIDMu.Unlock()
+	if id == subscriptionDeviceID {
+		if data, err := os.ReadFile(filepath.Join(dataDir, "device-hwid")); err == nil && strings.TrimSpace(string(data)) == id {
+			return nil
+		}
+	}
+	f, err := os.CreateTemp(dataDir, ".device-hwid-*")
+	if err != nil {
+		return fmt.Errorf("persist subscription device ID: %w", err)
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.WriteString(id + "\n"); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("persist subscription device ID: %w", err)
+	}
+	if err = f.Close(); err != nil {
+		return fmt.Errorf("persist subscription device ID: %w", err)
+	}
+	if err = os.Rename(f.Name(), filepath.Join(dataDir, "device-hwid")); err != nil {
+		return fmt.Errorf("persist subscription device ID: %w", err)
+	}
+	subscriptionDeviceID = id
+	return nil
 }
 
 // subscriptionID returns a stable ID derived from the URL so re-adding the
@@ -365,7 +399,8 @@ func subscriptionHTTPClient(timeout time.Duration, dial func(context.Context, st
 
 func fetchSubscriptionWithClientContext(ctx context.Context, url string, client *http.Client) (*Subscription, error) {
 	defer client.CloseIdleConnections()
-	if subscriptionDeviceID == "" {
+	deviceID := currentSubscriptionDeviceID()
+	if deviceID == "" {
 		return nil, fmt.Errorf("subscription device ID is not initialized")
 	}
 	url = normalizeSubscriptionURL(url)
@@ -378,7 +413,7 @@ func fetchSubscriptionWithClientContext(ctx context.Context, url string, client 
 	// Remnawave providers with device limits return placeholder nodes unless
 	// the client identifies a stable device. Keep this ID unchanged between
 	// updates so the router occupies only one provider device slot.
-	req.Header.Set("X-Hwid", subscriptionDeviceID)
+	req.Header.Set("X-Hwid", deviceID)
 	req.Header.Set("X-Device-Os", "Linux")
 	req.Header.Set("X-Device-Model", "Keenetic")
 	resp, err := client.Do(req)

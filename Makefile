@@ -1,5 +1,5 @@
 # ── Project metadata ──────────────────────────────────────────────────────────
-VERSION      := 1.18.7
+VERSION      := 1.18.8
 ARCH         ?= aarch64-3.10
 BUILD_DATE   := $(shell date -u +%Y-%m-%d)
 
@@ -15,7 +15,7 @@ GOMIPS       ?= softfloat
 CGO          ?= 0
 MIPS_CRYPTO  ?= 1
 # Pin the toolchain required by the bundled Xray source.
-GOTOOLCHAIN  := go1.27.3
+GOTOOLCHAIN  := go1.27.4
 export GOTOOLCHAIN
 LDFLAGS      := -s -w \
                 -X main.Version=$(VERSION) \
