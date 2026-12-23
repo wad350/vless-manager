@@ -3,7 +3,7 @@ module vless-manager
 // Xray v26.12.22 with the documented embedded-runtime fixes in xray_src/PATCHES.md.
 replace github.com/xtls/xray-core => ./xray_src
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/xtls/xray-core v1.260327.1-0.20261222153708-cb0b20ee851d

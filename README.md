@@ -63,7 +63,7 @@ opkg install --force-reinstall /tmp/vless-manager_VERSION_ARCH.ipk
 
 ## Сборка
 
-Требуется Go 1.27.4. Менеджер, WebUI и Xray входят в один бинарник.
+Требуется Go 1.27.5. Менеджер, WebUI и Xray входят в один бинарник.
 
 ```sh
 sh tests/check.sh

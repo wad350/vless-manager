@@ -30,7 +30,7 @@ Keep upstream licenses when updating. This embedded runtime includes local chang
   `xray_wireguard`, `xray_masque` tags. Default manager uses Linux TPROXY without gVisor.
   Upstream now uses its lightweight stack for optional TUN/WireGuard/MASQUE;
   the default manager still uses TPROXY. Extra UDP stats/ownership tests remain.
-- Go 1.27.4 and the manager's gorilla/websocket pin are retained.
+- Go 1.27.5 and the manager's gorilla/websocket pin are used.
   x/crypto 0.61.0 retains the MIPS crypto overlay.
 - Error paths release pooled UDP/read buffers and HTTP response bodies; nil core
   timers, malformed stats names, routing regexes and REALITY

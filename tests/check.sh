@@ -7,6 +7,10 @@ cd "$ROOT"
 # Match the module toolchain even on builders with an older Go patch release.
 GOTOOLCHAIN="go$(awk '$1 == "go" {print $2; exit}' go.mod)"
 export GOTOOLCHAIN
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GITHUB_ENV:-}" ]; then
+    # The release job also runs go build and the package checks outside make.
+    printf 'GOTOOLCHAIN=%s\n' "$GOTOOLCHAIN" >> "$GITHUB_ENV"
+fi
 
 dependencies=$(go list -deps ./cmd/vless-manager)
 case "$dependencies" in

@@ -15,7 +15,7 @@ GOMIPS       ?= softfloat
 CGO          ?= 0
 MIPS_CRYPTO  ?= 1
 # Pin the toolchain required by the bundled Xray source.
-GOTOOLCHAIN  := go1.27.4
+GOTOOLCHAIN  := go$(shell awk '$$1 == "go" {print $$2; exit}' go.mod)
 export GOTOOLCHAIN
 LDFLAGS      := -s -w \
                 -X main.Version=$(VERSION) \
