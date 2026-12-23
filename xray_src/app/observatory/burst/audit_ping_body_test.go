@@ -46,7 +46,7 @@ func TestPingClosesResponseBody(t *testing.T) {
 					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: body}, nil
 				})},
 			}
-			_, err := client.MeasureDelay(http.MethodGet)
+			_, err := client.MeasureDelay(t.Context(), http.MethodGet)
 			if (err != nil) != failRead {
 				t.Fatalf("read failure = %v, got error %v", failRead, err)
 			}

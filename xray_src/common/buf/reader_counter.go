@@ -3,8 +3,8 @@ package buf
 import (
 	"time"
 
+	"github.com/xtls/xray-core/app/stats"
 	"github.com/xtls/xray-core/common"
-	"github.com/xtls/xray-core/features/stats"
 )
 
 // Preserve packet ownership and UDP destinations hidden by CounterConnection.

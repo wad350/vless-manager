@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-const cryptoVersion = "v0.58.0"
+const cryptoVersion = "v0.61.0"
 
 var upstreamHashes = map[string]string{
 	"chacha20/chacha_generic.go":       "34403e82b1387b4402b00ce30c1364508c333f4bdbe671321690c6ebaa8d3180",

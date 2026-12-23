@@ -15,10 +15,9 @@ import (
 	"testing"
 	"time"
 
+	routingSession "github.com/xtls/xray-core/app/router/session"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
-	"github.com/xtls/xray-core/features/routing"
-	routingSession "github.com/xtls/xray-core/features/routing/session"
 	"golang.org/x/net/idna"
 )
 
@@ -152,7 +151,7 @@ func TestLiveBypassRulesUpdateWithoutRestart(t *testing.T) {
 	}
 	config["inbounds"] = []any{xraySOCKSInbound(unusedTCPPort(t))}
 	engine := startTestXray(t, config, false).(*embeddedXray)
-	router := engine.GetFeature(routing.RouterType()).(routing.Router)
+	router := engine.Router
 	pm := NewProcessManager(t.TempDir())
 	pm.box, pm.running, pm.startedAt = engine, true, time.Now()
 	started := pm.startedAt
@@ -216,7 +215,7 @@ func TestLiveBypassUpdatePreservesProfileBalancer(t *testing.T) {
 		}
 		for _, inbound := range []string{xrayTunnelTestTag, "tproxy-in"} {
 			domain := "notlisted.example.org"
-			route, err := engine.GetFeature(routing.RouterType()).(routing.Router).PickRoute(&routingSession.Context{
+			route, err := engine.Router.PickRoute(&routingSession.Context{
 				Inbound:  &session.Inbound{Tag: inbound},
 				Outbound: &session.Outbound{Target: xnet.TCPDestination(xnet.DomainAddress(domain), 443)},
 			})

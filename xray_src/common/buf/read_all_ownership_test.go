@@ -6,16 +6,17 @@ import (
 	"errors"
 	"runtime"
 	"runtime/debug"
-	"sync"
 	"testing"
 )
 
 type auditFailingReader struct {
+	buffers map[*byte]bool
 	payload []byte
 	err     error
 }
 
 func (r *auditFailingReader) Read(dst []byte) (int, error) {
+	r.buffers[&dst[0]] = true
 	n := copy(dst, r.payload)
 	r.payload = r.payload[n:]
 	if len(r.payload) == 0 {
@@ -33,32 +34,30 @@ func TestReadAllToBytesReleasesBuffersOnError(t *testing.T) {
 			// These tests deliberately do not run in parallel.
 			previousProcs := runtime.GOMAXPROCS(1)
 			previousGC := debug.SetGCPercent(-1)
-			previousPool := pool
 			t.Cleanup(func() {
-				pool = previousPool
 				debug.SetGCPercent(previousGC)
 				runtime.GOMAXPROCS(previousProcs)
 			})
 
-			allocations := 0
-			pool = &sync.Pool{New: func() any {
-				allocations++
-				return make([]byte, Size)
-			}}
+			// Start with an empty shared bytespool, including its victim cache.
+			runtime.GC()
+			runtime.GC()
 			sentinel := errors.New("injected read failure")
-			result, err := ReadAllToBytes(&auditFailingReader{payload: make([]byte, size), err: sentinel})
+			reader := &auditFailingReader{payload: make([]byte, size), err: sentinel, buffers: make(map[*byte]bool)}
+			result, err := ReadAllToBytes(reader)
 			if result != nil || !errors.Is(err, sentinel) {
 				t.Fatalf("unexpected result: %v, %v", result, err)
 			}
 
-			allocatedDuringRead := allocations
-			var borrowed []*Buffer
-			for range allocatedDuringRead {
-				borrowed = append(borrowed, New())
+			var borrowed MultiBuffer
+			defer func() { ReleaseMulti(borrowed) }()
+			for range len(reader.buffers) {
+				b := New()
+				borrowed = append(borrowed, b)
+				delete(reader.buffers, &b.v[0])
 			}
-			defer ReleaseMulti(MultiBuffer(borrowed))
-			if allocations != allocatedDuringRead {
-				t.Fatalf("read retained buffers: %d allocations before reuse, %d after", allocatedDuringRead, allocations)
+			if len(reader.buffers) != 0 {
+				t.Fatalf("read retained %d buffer(s)", len(reader.buffers))
 			}
 		})
 	}

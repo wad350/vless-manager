@@ -17,7 +17,6 @@ import (
 	"time"
 
 	xlog "github.com/xtls/xray-core/common/log"
-	_ "github.com/xtls/xray-core/proxy/vless/inbound"
 	"golang.org/x/net/proxy"
 )
 

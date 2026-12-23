@@ -5,6 +5,7 @@ package conf
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -130,6 +131,12 @@ func (c *WireGuardConfig) Build() (proto.Message, error) {
 		return nil, errors.New(`"reserved" should be empty or 3 bytes`)
 	}
 	config.Reserved = c.Reserved
+
+	for _, s := range c.DNS {
+		if _, err := netip.ParseAddr(s); err != nil {
+			return nil, errors.New(`WireGuard: invalid "remoteDNS" `, s).Base(err)
+		}
+	}
 
 	config.IsClient = c.IsClient
 	config.NoKernelTun = c.NoKernelTun

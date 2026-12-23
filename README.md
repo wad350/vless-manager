@@ -63,7 +63,7 @@ opkg install --force-reinstall /tmp/vless-manager_VERSION_ARCH.ipk
 
 ## Сборка
 
-Требуется Go 1.27.3. Менеджер, WebUI и Xray входят в один бинарник.
+Требуется Go 1.27.4. Менеджер, WebUI и Xray входят в один бинарник.
 
 ```sh
 sh tests/check.sh
@@ -75,7 +75,7 @@ make ipk ARCH=aarch64-3.10 GOARCH=arm64 GOMIPS=
 на проверенном MT7621 init задаёт `GOMAXPROCS=2`, `GOMEMLIMIT=32MiB`, `GOGC=50`.
 Явные переменные окружения имеют приоритет. Мягкий лимит Go не ограничивает RSS.
 
-Xray зафиксирован на `v26.11.9`; [локальные отличия](xray_src/PATCHES.md).
+Xray зафиксирован на `v26.12.22`; [локальные отличия](xray_src/PATCHES.md).
 Тег `vX.Y.Z`, совпадающий с `VERSION` в Makefile, запускает проверку и публикацию
 двух IPK с SHA-256. [Изменения текущего выпуска](CHANGELOG.md).
 

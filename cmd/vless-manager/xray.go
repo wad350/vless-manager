@@ -217,8 +217,8 @@ func buildXrayVLESSOutbound(srv *VLESSServer) (map[string]any, error) {
 	}
 	return map[string]any{
 		"protocol": "vless", "tag": "proxy",
-		"settings": map[string]any{"vnext": []any{map[string]any{"address": srv.Address, "port": srv.Port,
-			"users": []any{map[string]any{"id": srv.UUID, "encryption": "none", "flow": flow}}}}},
+		"settings": map[string]any{"address": srv.Address, "port": srv.Port,
+			"id": srv.UUID, "encryption": "none", "flow": flow},
 		"streamSettings": stream,
 		"mux":            map[string]any{"enabled": false, "concurrency": -1, "xudpConcurrency": 16, "xudpProxyUDP443": "allow"},
 	}, nil

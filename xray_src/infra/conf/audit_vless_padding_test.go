@@ -26,13 +26,13 @@ func TestVLESSPaddingRequiresKey(t *testing.T) {
 					_, err = (&VLessInboundConfig{Decryption: "mlkem768x25519plus.native.600s." + suffix}).Build()
 				} else {
 					_, err = (&VLessOutboundConfig{
-						Address: &Address{Address: net.DomainAddress("example.test")}, Port: 443,
+						Address: Address{Address: net.DomainAddress("example.test")}, Port: 443,
 						Id:         "11111111-1111-4111-8111-111111111111",
 						Encryption: "mlkem768x25519plus.native.1rtt." + suffix,
 					}).Build()
 				}
-				if err == nil || !strings.Contains(err.Error(), "unsupported") {
-					t.Fatalf("padding-only configuration error = %v, want unsupported validation error", err)
+				if err == nil || (!strings.Contains(err.Error(), "missing") && !strings.Contains(err.Error(), "unsupported")) {
+					t.Fatalf("padding-only configuration error = %v, want missing key validation error", err)
 				}
 			})
 		}
@@ -67,7 +67,7 @@ func TestVLESSPaddingPreservesValidKeyContract(t *testing.T) {
 			}
 			for _, rtt := range []string{"1rtt", "0rtt"} {
 				builtOut, err := (&VLessOutboundConfig{
-					Address: &Address{Address: net.DomainAddress("example.test")}, Port: 443,
+					Address: Address{Address: net.DomainAddress("example.test")}, Port: 443,
 					Id: "11111111-1111-4111-8111-111111111111", Encryption: prefix + rtt + "." + padding + outKey,
 				}).Build()
 				if err != nil {

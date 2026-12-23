@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/xtls/xray-core/app/router"
+	routing_session "github.com/xtls/xray-core/app/router/session"
 	"github.com/xtls/xray-core/common/session"
-	routing_session "github.com/xtls/xray-core/features/routing/session"
 )
 
 func TestRoutingAttributesRejectInvalidPatterns(t *testing.T) {

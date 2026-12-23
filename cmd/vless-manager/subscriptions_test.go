@@ -273,6 +273,34 @@ func TestFetchSubscriptionParsesXrayJSONArray(t *testing.T) {
 	}
 }
 
+func TestXrayFlatAndLegacySubscriptionCompatibility(t *testing.T) {
+	const id = "00000000-0000-0000-0000-000000000101"
+	body := `[{"remarks":"New","outbounds":[{"protocol":"vless",
+		"settings":{"address":"vpn.example","port":443,"id":"` + id + `","encryption":"none","flow":"xtls-rprx-vision"},
+		"streamSettings":{"network":"raw","security":"reality","realitySettings":{"password":"abc","serverName":"cdn.example"}}}]},
+		{"remarks":"Old","outbounds":[{"protocol":"vless",
+		"settings":{"vnext":[{"address":"vpn.example","port":443,"users":[{"id":"` + id + `","flow":"xtls-rprx-vision"}]}]},
+		"streamSettings":{"network":"raw","security":"reality","realitySettings":{"publicKey":"abc","serverName":"cdn.example"}}}]}]`
+	servers, invalid := parseXrayJSONServersDetailed([]byte(body))
+	if invalid != 0 || len(servers) != 2 {
+		t.Fatalf("servers=%d, invalid=%d", len(servers), invalid)
+	}
+	for _, server := range servers {
+		if server.PublicKey != "abc" || server.Network != "tcp" || server.SNI != "cdn.example" {
+			t.Fatalf("incorrect REALITY settings for %s", server.Name)
+		}
+		out, err := buildXrayVLESSOutbound(&server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings := out["settings"].(map[string]any)
+		if settings["vnext"] != nil || settings["address"] != "vpn.example" || settings["port"] != 443 ||
+			settings["id"] != id || settings["flow"] != "xtls-rprx-vision-udp443" || settings["encryption"] != "none" {
+			t.Fatalf("invalid flat settings for %s: %v", server.Name, settings)
+		}
+	}
+}
+
 func TestFetchSubscriptionPreservesXrayAutoProfile(t *testing.T) {
 	body := `[{"remarks":"Auto 22","outbounds":[
 		{"protocol":"vless","settings":{"vnext":[{"address":"one.example","port":443,"users":[{"id":"00000000-0000-0000-0000-000000000201"}]}]},"streamSettings":{"network":"grpc","security":"reality","grpcSettings":{"serviceName":"grpc"}}},

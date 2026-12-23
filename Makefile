@@ -1,11 +1,11 @@
 # ── Project metadata ──────────────────────────────────────────────────────────
-VERSION      := 1.18.8
+VERSION      := 1.18.9
 ARCH         ?= aarch64-3.10
 BUILD_DATE   := $(shell date -u +%Y-%m-%d)
 
 # ── Embedded Xray ─────────────────────────────────────────────────────────
-# Xray v26.11.9, pinned by commit in go.mod.
-XRAY_TAG  := v26.11.9+manager.1
+# Xray v26.12.22, pinned by commit in go.mod.
+XRAY_TAG  := v26.12.22+manager.1
 UPDATE_REPOSITORY ?= wad350/vless-manager
 
 # ── Go cross-compile target (Keenetic MT7621 = mipsle softfloat) ──────────────

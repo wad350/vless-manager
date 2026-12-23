@@ -46,7 +46,7 @@ func (*auditControlConn) SetWriteDeadline(time.Time) error { return nil }
 
 func TestTempUDPConnCloseBeforeSetTimeout(t *testing.T) {
 	packet, control := &auditPacketConn{}, &auditControlConn{}
-	c := NewTempUDPConn(packet, control, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	c := NewTempUDPConn(t.Context(), packet, control, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestTempUDPConnCloseBeforeSetTimeout(t *testing.T) {
 
 func TestTempUDPConnCloseAfterSetTimeout(t *testing.T) {
 	packet, control := &auditPacketConn{}, &auditControlConn{}
-	c := NewTempUDPConn(packet, control, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	c := NewTempUDPConn(t.Context(), packet, control, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	c.SetTimeout(time.Hour)
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestTempUDPConnCloseAfterSetTimeout(t *testing.T) {
 
 func TestTempUDPConnConcurrentCloseAndTimeout(t *testing.T) {
 	packet, control := &auditPacketConn{}, &auditControlConn{}
-	c := NewTempUDPConn(packet, control, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	c := NewTempUDPConn(t.Context(), packet, control, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	var wg sync.WaitGroup
 	for i := 0; i < 16; i++ {
 		wg.Add(1)
@@ -96,7 +96,7 @@ func TestUDPAssociateResponseFailureClosesBeforeSetTimeout(t *testing.T) {
 	// Configure a loopback reply address so no non-local socket is created.
 	// One NO_AUTH method, then UDP ASSOCIATE to 0.0.0.0:0.
 	reader := bytes.NewReader([]byte{0, 5, 3, 0, 1, 0, 0, 0, 0, 0, 0})
-	request, udpConn, err := s.handshake5(1, reader, control)
+	request, udpConn, err := s.handshake5(t.Context(), 1, reader, control)
 	if !errors.Is(err, errAuditResponseFailure) || request != nil || udpConn != nil || control.writes != 2 {
 		t.Fatalf("expected response failure, got request=%v conn=%v err=%v", request, udpConn, err)
 	}

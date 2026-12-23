@@ -1,7 +1,9 @@
 package udp
 
 import (
+	"errors"
 	"fmt"
+	stdnet "net"
 
 	"github.com/xtls/xray-core/common/net"
 )
@@ -35,6 +37,9 @@ func (server *Server) handleConnection(conn *net.UDPConn) {
 		buffer := make([]byte, 2*1024)
 		nBytes, addr, err := conn.ReadFromUDP(buffer)
 		if err != nil {
+			if errors.Is(err, stdnet.ErrClosed) {
+				return
+			}
 			fmt.Printf("Failed to read from UDP: %v\n", err)
 			return
 		}

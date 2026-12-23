@@ -773,19 +773,26 @@ type xraySubscriptionConfig struct {
 	Outbounds []xrayOutbound `json:"outbounds"`
 }
 
+type xrayUser struct {
+	ID         string `json:"id"`
+	Flow       string `json:"flow"`
+	Encryption string `json:"encryption"`
+}
+
+type xrayTarget struct {
+	Address string     `json:"address"`
+	Port    int        `json:"port"`
+	Users   []xrayUser `json:"users"`
+}
+
 type xrayOutbound struct {
 	Protocol string `json:"protocol"`
 	Tag      string `json:"tag"`
 	Settings struct {
-		VNext []struct {
-			Address string `json:"address"`
-			Port    int    `json:"port"`
-			Users   []struct {
-				ID         string `json:"id"`
-				Flow       string `json:"flow"`
-				Encryption string `json:"encryption"`
-			} `json:"users"`
-		} `json:"vnext"`
+		Address string `json:"address"`
+		Port    int    `json:"port"`
+		xrayUser
+		VNext []xrayTarget `json:"vnext"`
 	} `json:"settings"`
 	StreamSettings struct {
 		Network  string `json:"network"`
@@ -794,6 +801,7 @@ type xrayOutbound struct {
 			ServerName  string `json:"serverName"`
 			Fingerprint string `json:"fingerprint"`
 			PublicKey   string `json:"publicKey"`
+			Password    string `json:"password"`
 			ShortID     string `json:"shortId"`
 			SpiderX     string `json:"spiderX"`
 		} `json:"realitySettings"`
@@ -872,7 +880,13 @@ func xrayOutboundServersDetailed(remarks string, outbound xrayOutbound) ([]VLESS
 
 	var servers []VLESSServer
 	invalid := 0
-	for _, target := range outbound.Settings.VNext {
+	// Providers still publish legacy vnext arrays alongside the flat Xray format.
+	settings := outbound.Settings
+	targets := settings.VNext
+	if len(targets) == 0 {
+		targets = []xrayTarget{{Address: settings.Address, Port: settings.Port, Users: []xrayUser{settings.xrayUser}}}
+	}
+	for _, target := range targets {
 		for _, user := range target.Users {
 			if target.Address == "" || target.Port <= 0 || user.ID == "" {
 				invalid++
@@ -891,7 +905,7 @@ func xrayOutboundServersDetailed(remarks string, outbound xrayOutbound) ([]VLESS
 				Security:    security,
 				SNI:         firstNonEmpty(stream.Reality.ServerName, stream.TLS.ServerName),
 				Fingerprint: firstNonEmpty(stream.Reality.Fingerprint, stream.TLS.Fingerprint, "chrome"),
-				PublicKey:   stream.Reality.PublicKey,
+				PublicKey:   firstNonEmpty(stream.Reality.Password, stream.Reality.PublicKey),
 				ShortID:     stream.Reality.ShortID,
 				SpiderX:     firstNonEmpty(stream.Reality.SpiderX, "/"),
 				Network:     network,

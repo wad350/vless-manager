@@ -4,9 +4,8 @@ Linux MIPSLE-сборка добавляет MIPS32r2 backend ChaCha20 и отд
 Poly1305. Публичные API, алгоритмы, ключи, nonce, теги и проверки upstream
 сохраняются. ARM64 не меняется. Ускорение шифра не гарантирует рост скорости VPN.
 
-Закреплён x/crypto v0.58.0. Относительно v0.57.0 исходники Poly1305 и общий
-ChaCha20 не изменены; обновлённый build constraint ChaCha20 исключает LoongArch
-из общего backend и не меняет MIPS. Хеши проверяются до применения overlay.
+Закреплён x/crypto v0.61.0. Относительно v0.58.0 исходники Poly1305 и ChaCha20
+не изменены. Хеши проверяются до применения overlay.
 
 ```sh
 go test ./packaging/mipscrypto

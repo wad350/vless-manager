@@ -4,6 +4,10 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
+# Match the module toolchain even on builders with an older Go patch release.
+GOTOOLCHAIN="go$(awk '$1 == "go" {print $2; exit}' go.mod)"
+export GOTOOLCHAIN
+
 dependencies=$(go list -deps ./cmd/vless-manager)
 case "$dependencies" in
     *gvisor.dev/gvisor/*)
@@ -16,14 +20,14 @@ go test -race -short -count=1 -timeout=120s ./cmd/vless-manager ./packaging/mips
 (
     cd xray_src
     go test -count=1 -run '^TestReadAllToBytesReleasesBuffersOnError$' ./common/buf
-    go test -race -count=1 -run 'TestCreateObjectInstanceContext|TestFromContextPanic' ./core
+    go test -race -count=1 -run 'TestInstanceContext|TestFromContextPanic' ./core
     go test -race -short -count=1 -timeout=120s \
         ./common/buf ./common/crypto/... ./common/protocol/quic ./common/protocol/udp ./common/task \
-        ./transport/pipe ./transport/internet ./transport/internet/grpc/... \
-        ./transport/internet/tls ./transport/internet/udp \
+        ./common/pipe ./transport/internet ./transport/internet/grpc/... \
+        ./transport/internet/tls ./app/routing \
         ./app/observatory ./app/observatory/burst ./app/stats/command ./app/proxyman/inbound ./app/proxyman/outbound \
-        ./proxy/blackhole ./proxy/dokodemo ./proxy/socks ./proxy/vless/encoding ./proxy/vless/outbound \
-        ./proxy/vmess/encoding ./infra/conf ./transport/internet/finalmask
+        ./proxy/freedom ./proxy/dokodemo ./proxy/socks ./proxy/vless/encoding ./proxy/vless/outbound \
+        ./proxy/vmess/encoding ./infra/conf ./transport/internet/finalmask/...
 )
 node --check cmd/vless-manager/web/app.js
 node --test tests/traffic_chart_test.mjs

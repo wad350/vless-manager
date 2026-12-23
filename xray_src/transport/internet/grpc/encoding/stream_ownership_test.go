@@ -120,8 +120,15 @@ func checkOwnershipStream(client *grpc.ClientConn, worker int) error {
 	if err != nil {
 		return err
 	}
-	var count stats.Counter
-	conn := &stat.CounterConnection{Connection: NewHunkConn(stream, cancel, nil), ReadCounter: &count}
+	manager, err := stats.NewManager(ctx, &stats.Config{})
+	if err != nil {
+		return err
+	}
+	count, err := manager.RegisterCounter("read")
+	if err != nil {
+		return err
+	}
+	conn := &stat.CounterConnection{Connection: NewHunkConn(stream, cancel, nil), ReadCounter: count}
 	defer conn.Close()
 	reader := buf.NewReader(conn)
 	var total int64

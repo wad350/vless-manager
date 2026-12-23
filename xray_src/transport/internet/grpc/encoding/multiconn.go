@@ -76,7 +76,7 @@ func (h *MultiHunkReaderWriter) ReadMultiBuffer() (buf.MultiBuffer, error) {
 			continue
 		}
 
-		if cap(b) >= buf.Size {
+		if len(b) == buf.Size {
 			mb = append(mb, buf.NewExisted(b))
 		} else {
 			mb = append(mb, buf.FromBytes(b))
