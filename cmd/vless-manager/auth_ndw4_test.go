@@ -81,7 +81,7 @@ func TestKeeneticNDW4ChallengeBounds(t *testing.T) {
 }
 
 func TestKeeneticNDW4Authentication(t *testing.T) {
-	for _, scenario := range []string{"valid", "wrong-password", "bad-signature", "missing-session"} {
+	for _, scenario := range []string{"valid", "wrong-password", "bad-signature", "missing-signature", "missing-session"} {
 		t.Run(scenario, func(t *testing.T) {
 			c := ndw4TestChallenge()
 			client, _ := base64.StdEncoding.DecodeString(ndw4ClientVector)
@@ -138,6 +138,11 @@ func TestKeeneticNDW4Authentication(t *testing.T) {
 					if scenario != "wrong-password" && !allowBadProof && body["proof"] != keeneticNDW4Proof(client, keeneticNDW4HMAC(stored, message)) {
 						t.Error("client proof is incorrect")
 					}
+					if scenario == "missing-signature" {
+						w.Header().Add("WWW-Authenticate", "x-ndw2-interactive")
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
 					mac := keeneticNDW4HMAC(serverKey, message)
 					if scenario == "bad-signature" {
 						mac[0] ^= 1
@@ -185,12 +190,96 @@ func TestKeeneticNDW4Authentication(t *testing.T) {
 			} else if err == nil {
 				t.Fatal("invalid authentication was accepted")
 			}
+			if scenario == "missing-signature" && (errors.Is(err, errKeeneticNDW4NoChallenge) || errors.Is(err, errKeeneticLocalNDW4Unavailable)) {
+				t.Fatal("a missing server signature must not trigger authentication fallback")
+			}
 			if scenario == "wrong-password" || scenario == "bad-signature" {
 				mu.Lock()
 				defer mu.Unlock()
 				if !errors.Is(err, errInvalidCredentials) || phase3Calls != 0 {
 					t.Fatalf("invalid credentials: error=%v final_proofs=%d", err, phase3Calls)
 				}
+			}
+		})
+	}
+}
+
+func TestKeenetic523AuthNegotiation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		calls int
+	}{
+		{"valid", 5}, {"wrong-password", 4}, {"missing-session", 5},
+		{"local-only", 2}, {"ndw4-only", 2}, {"no-methods", 2},
+		{"malformed-data", 2}, {"missing-realm", 3}, {"unprotected", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := newKeeneticAuthenticator("http://router.test")
+			calls := 0
+			auth.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls++
+				h := make(http.Header)
+				h.Add("WWW-Authenticate", "x-ndw4-interactive")
+				if tc.name != "ndw4-only" {
+					h.Add("WWW-Authenticate", `x-ndw2-interactive endpoint="/auth"`)
+				}
+				status := http.StatusUnauthorized
+				var payload map[string]string
+				if r.Method == http.MethodPost {
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+						t.Fatal(err)
+					}
+				}
+				switch calls {
+				case 1, 3:
+					if r.Method != http.MethodGet {
+						t.Fatal("expected a fresh GET challenge")
+					}
+					h.Set("X-NDM-Realm", "Keenetic")
+					h.Set("X-NDM-Challenge", fmt.Sprint(calls))
+					h.Set("Set-Cookie", fmt.Sprintf("session=%d; Path=/", calls))
+					if calls == 3 && tc.name == "missing-realm" {
+						h.Del("X-NDM-Realm")
+					}
+					if calls == 3 && tc.name == "unprotected" {
+						status = http.StatusOK
+					}
+				case 2:
+					if payload["nonce"] == "" || payload["password"] != "" {
+						t.Fatal("expected the NDW4 nonce exchange first")
+					}
+					if tc.name == "no-methods" {
+						h.Del("WWW-Authenticate")
+					}
+					if tc.name == "malformed-data" {
+						h.Set("X-NDM-Data", "invalid!")
+					}
+				case 4:
+					cookie, err := r.Cookie("session")
+					if err != nil || cookie.Value != "3" || payload["password"] != keeneticPasswordHash("admin", "secret", "Keenetic", "3") {
+						t.Fatal("NDW2 did not use the renewed challenge and cookie")
+					}
+					if tc.name != "wrong-password" {
+						status = http.StatusOK
+					}
+				case 5:
+					if r.Method != http.MethodGet {
+						t.Fatal("expected final session verification")
+					}
+					if tc.name != "missing-session" {
+						status = http.StatusOK
+					}
+				default:
+					t.Fatal("unexpected auth retry")
+				}
+				return &http.Response{StatusCode: status, Header: h, Body: http.NoBody, Request: r}, nil
+			})
+			err := auth.authenticateAt(context.Background(), auth.baseURL+"/auth", "admin", "secret", tc.name == "local-only")
+			if calls != tc.calls || (err == nil) != (tc.name == "valid") {
+				t.Fatalf("calls=%d, error=%v", calls, err)
+			}
+			if tc.name == "wrong-password" && !errors.Is(err, errInvalidCredentials) {
+				t.Fatalf("incorrect rejection: %v", err)
 			}
 		})
 	}

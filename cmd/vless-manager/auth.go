@@ -79,14 +79,24 @@ func (a *keeneticAuthenticator) Authenticate(ctx context.Context, login, passwor
 	return a.authenticateAt(ctx, baseURL+"/auth", login, password, false)
 }
 
+func keeneticOffersNDW2(headers http.Header) bool {
+	for _, header := range headers.Values("WWW-Authenticate") {
+		fields := strings.Fields(header)
+		if len(fields) > 0 && strings.EqualFold(fields[0], "x-ndw2-interactive") {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *keeneticAuthenticator) authenticateAt(ctx context.Context, authURL, login, password string, requireNDW4 bool) error {
 	// A fresh jar for every attempt prevents a prior login from validating a
 	// different password, and retains cookie rotations during NDW4's phases.
 	client := *a.client
 	client.Jar, _ = cookiejar.New(nil)
 	status, headers, err := keeneticAuthRequest(ctx, &client, authURL, nil)
-	supportsNDW4 := strings.Contains(strings.ToLower(strings.Join(headers.Values("WWW-Authenticate"), ",")), "x-ndw4-interactive")
-	if requireNDW4 && (err != nil || status != http.StatusUnauthorized || !supportsNDW4) {
+	useNDW4 := strings.Contains(strings.ToLower(strings.Join(headers.Values("WWW-Authenticate"), ",")), "x-ndw4-interactive")
+	if requireNDW4 && (err != nil || status != http.StatusUnauthorized || !useNDW4) {
 		return errKeeneticLocalNDW4Unavailable
 	}
 	if err != nil {
@@ -95,11 +105,27 @@ func (a *keeneticAuthenticator) authenticateAt(ctx context.Context, authURL, log
 	if status != http.StatusUnauthorized {
 		return fmt.Errorf("keenetic auth requires a credential challenge, got status %d", status)
 	}
-	if supportsNDW4 {
-		if err := keeneticNDW4Authenticate(ctx, &client, authURL, login, password); err != nil {
+	if useNDW4 {
+		err = keeneticNDW4Authenticate(ctx, &client, authURL, login, password)
+		if errors.Is(err, errKeeneticNDW4NoChallenge) && keeneticOffersNDW2(headers) {
+			if requireNDW4 {
+				return errKeeneticLocalNDW4Unavailable
+			}
+			// The initial challenge predates the nonce exchange. Request a
+			// fresh one on the same LAN endpoint, as the Keenetic panel does.
+			status, headers, err = keeneticAuthRequest(ctx, &client, authURL, nil)
+			if err != nil {
+				return fmt.Errorf("keenetic NDW2 challenge: %w", err)
+			}
+			if status != http.StatusUnauthorized || !keeneticOffersNDW2(headers) {
+				return errors.New("keenetic did not renew the NDW2 challenge")
+			}
+			useNDW4 = false
+		} else if err != nil {
 			return err
 		}
-	} else {
+	}
+	if !useNDW4 {
 		challenge := strings.TrimSpace(headers.Get("X-NDM-Challenge"))
 		realm := strings.TrimSpace(headers.Get("X-NDM-Realm"))
 		if challenge == "" || realm == "" {

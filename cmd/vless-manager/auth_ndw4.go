@@ -15,6 +15,8 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
+var errKeeneticNDW4NoChallenge = errors.New("keenetic offered NDW2 instead of an NDW4 challenge")
+
 type keeneticNDW4Challenge struct {
 	Salt    string `json:"salt"`
 	Nonce   string `json:"nonce"`
@@ -87,6 +89,11 @@ func keeneticNDW4Authenticate(ctx context.Context, client *http.Client, url, log
 	}
 	if status != http.StatusUnauthorized {
 		return fmt.Errorf("keenetic NDW4 challenge returned status %d", status)
+	}
+	// On 5.2.3 some accounts get a list of methods instead of a challenge.
+	// Only negotiate here, before sending a proof, never on malformed data.
+	if len(headers.Values("X-NDM-Data")) == 0 && keeneticOffersNDW2(headers) {
+		return errKeeneticNDW4NoChallenge
 	}
 	var challenge keeneticNDW4Challenge
 	if err := keeneticNDW4Data(headers, &challenge); err != nil {
